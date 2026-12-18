@@ -3,17 +3,46 @@ import pandas as pd
 from sentence_transformers import SentenceTransformer
 from sklearn.decomposition import PCA
 import matplotlib.pyplot as plt
+from pathlib import Path
 
 def main():
 
 
     # Load data
-    df = pd.read_csv('Project/PCA_Project/Train.csv')
+    DATA_PATH = Path(__file__).resolve().parent / "Train.csv"
+    df = pd.read_csv(DATA_PATH)
     df_small = df.sample(n=500, random_state=42)
     labels = df_small["label"].to_numpy()
 
 
     k = 2
+    model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+
+    print("Maximum sequence length:", model.max_seq_length)
+    print("Tokenizer maximum:", model.tokenizer.model_max_length)
+
+    texts = df_small["text"].tolist()
+
+    # Tokenize without truncation to measure full sequence lengths
+    token_lengths = [
+        len(model.tokenizer.encode(text, truncation=False))
+        for text in texts
+    ]
+
+    limit = model.max_seq_length
+    token_lengths = np.array(token_lengths)
+
+    truncated = token_lengths > limit
+
+    print(f"Effective token limit: {limit}")
+    print(f"Reviews exceeding limit: {truncated.sum()}/500")
+    print(f"Percentage truncated: {truncated.mean():.1%}")
+    print(f"Median token length: {np.median(token_lengths):.0f}")
+    print(f"Maximum token length: {token_lengths.max()}")
+    print(f"Reviews exceeding 128 tokens: {(token_lengths > 128).sum()}")
+    print(f"Reviews exceeding 256 tokens: {(token_lengths > 256).sum()}")
+
+
 
 
     # Create embedding
@@ -56,18 +85,46 @@ def main():
     # Calculate Cohen's D
     label_cohen_d = analyze_label_cohen_d(reduced_for_analysis, labels)
 
-
+    
     # Calculate individual explained variance
     iev_dict = individual_explained_variance(eigenvalues_sorted)
+
+    print("PC1 Cohen's d:", label_cohen_d[1])
+    print("PC2 Cohen's d:", label_cohen_d[2])
+    print("PC1 + PC2 explained variance:", variance_dict[2])
+
+
+    # Find the principal component with the strongest sentiment separation
+    max_pc = max(label_cohen_d, key=lambda pc: abs(label_cohen_d[pc]))
+    max_d = label_cohen_d[max_pc]
+
+    print(f"Largest absolute Cohen's d: {abs(max_d):.6f}")
+    print(f"Principal component: PC{max_pc}")
+    print(f"Signed Cohen's d: {max_d:.6f}")
+    print(f"Explained variance ratio: {iev_dict[max_pc]:.6%}")
+
+    # Rank principal components by absolute Cohen's d
+    top_pcs = sorted(
+        label_cohen_d.items(),
+        key=lambda item: abs(item[1]),
+        reverse=True
+    )
+
+    print("\nTop 10 PCs by absolute Cohen's d:")
+    for pc, d in top_pcs[:10]:
+        print(
+            f"PC{pc}: d={d:.4f}, "
+            f"EVR={iev_dict[pc]:.2%}"
+        )
 
 
     # Validate the PCA with SKLearns PCA algorithms
     validate_pca(
         data_centered,
-        reduced_data,
+        reduce(data_centered, eigenvectors_sorted, 5),
         eigenvalues_sorted,
         eigenvectors_sorted,
-        k
+        5
     )
 
 
@@ -76,6 +133,10 @@ def main():
     plot_variance(variance_dict)
     plot_cohen_d(label_cohen_d)
     plot_iev_vs_cohen_d(iev_dict, label_cohen_d)
+
+    plot_pc_pair(reduced_for_analysis, labels, 1, 5)
+    plot_pc_pair(reduced_for_analysis, labels, 2, 5)
+    plot_pc_distributions(reduced_for_analysis, labels)
 
 
 def transform_sentence(data):
@@ -206,7 +267,12 @@ def compare_labels_on_pc(reduced_data, labels, pc_index):
    
     std_0 = np.std(label_0_values, ddof=1)
     std_1 = np.std(label_1_values, ddof=1)
-    pstd = np.sqrt(((length_0 - 1) * std_0**2) + ((length_1 - 1) * std_1**2) / (length_0 + length_1 -2) )
+    pstd = np.sqrt(
+    (
+        (length_0 - 1) * std_0**2
+        + (length_1 - 1) * std_1**2
+    ) / (length_0 + length_1 - 2)
+    )
     d = (mean_0 - mean_1) / pstd
     return d
 
@@ -268,6 +334,16 @@ def validate_pca(
 
     print("Mine:", eigenvalues_sorted[:k])
     print("sklearn:", pca.explained_variance_)
+    manual_evr = eigenvalues_sorted[:k] / np.sum(eigenvalues_sorted)
+    sklearn_evr = pca.explained_variance_ratio_
+
+    print("Manual EVR:", manual_evr)
+    print("Sklearn EVR:", sklearn_evr)
+
+    print(
+        "Maximum absolute EVR difference:",
+        np.max(np.abs(manual_evr - sklearn_evr))
+    )
 
 
 def plot_pca(reduced_data, labels):
@@ -329,6 +405,63 @@ def plot_iev_vs_cohen_d(iev_dict, cohen_dict):
 
     print(len(x_coords), len(y_coords))
     
+    plt.show()
+
+def plot_pc_pair(reduced_data, labels, pc_x, pc_y):
+    # Convert PC numbers to zero-based column indices
+    x = reduced_data[:, pc_x - 1]
+    y = reduced_data[:, pc_y - 1]
+
+    plt.figure(figsize=(7, 5))
+
+    plt.scatter(x[labels == 0], y[labels == 0],
+                label="Negative (0)", alpha=0.6)
+    plt.scatter(x[labels == 1], y[labels == 1],
+                label="Positive (1)", alpha=0.6)
+
+    plt.xlabel(f"PC{pc_x}")
+    plt.ylabel(f"PC{pc_y}")
+    plt.title(f"Sentiment Separation: PC{pc_x} vs PC{pc_y}")
+    plt.legend()
+    plt.show()
+
+def plot_pc_distributions(reduced_data, labels, pcs=(2, 5)):
+    labels = np.asarray(labels)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+
+    for ax, pc in zip(axes, pcs):
+        scores = reduced_data[:, pc - 1]
+
+        negative = scores[labels == 0]
+        positive = scores[labels == 1]
+
+        ax.hist(
+            negative, bins=25, density=True, alpha=0.5,
+            color="tab:blue", label="Negative (0)"
+        )
+        ax.hist(
+            positive, bins=25, density=True, alpha=0.5,
+            color="tab:orange", label="Positive (1)"
+        )
+
+        ax.axvline(
+            negative.mean(), color="tab:blue",
+            linestyle="--", linewidth=2
+        )
+        ax.axvline(
+            positive.mean(), color="tab:orange",
+            linestyle="--", linewidth=2
+        )
+
+        d = compare_labels_on_pc(reduced_data, labels, pc - 1)
+
+        ax.set_title(f"PC{pc} (Cohen's d = {d:.3f})")
+        ax.set_xlabel(f"PC{pc} score")
+        ax.set_ylabel("Density")
+        ax.legend()
+
+    fig.suptitle("Sentiment Score Distributions: PC2 vs PC5")
+    fig.tight_layout()
     plt.show()
 
 
