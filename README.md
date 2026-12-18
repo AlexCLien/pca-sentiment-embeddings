@@ -1,11 +1,39 @@
-This is a project that I started for my Linear Algebra class. It uses Principal Component Analysis to transform high-dimensional vectors into lower-dimensional representation. An important mathmatical concept for this transformation is Eigenstuff. What PCA does is find the eigenvectors of the covariance matrix, then rank them by their eigenvalues. Then we can reduce the dimensionality by keeping the eigenvectors with the largest eigenvalue.
----
-The current pipeline for this project is:
-# 1. Create sentences
-# 2. Convert sentences into numerical embeddings
-# 3. Put embeddings into a matrix
-# 4. Reduce the dimensions with PCA
-# 5. Plot the resulting points
-# 6. Examine whether similar sentence groups cluster
----
-For the dataset I am using an IMDB Review Dataset CSV file. Column 1 "text" is the review and column 2 "label 2"is the data with 0 for a bad review and 1 for good.
+# Investigating Sentiment Separation Through PCA
+
+A project originally developed for my Linear Algebra course and later expanded after studying Probability and Statistics.
+
+I implemented Principal Component Analysis (PCA) manually using Python and NumPy to investigate whether the directions of greatest variance in sentence embeddings also distinguish positive and negative movie reviews.
+
+## Methodology
+
+- Sample 500 labeled movie reviews from the IMDb dataset.
+- Generate 384-dimensional embeddings using `all-MiniLM-L6-v2`.
+- Implement PCA through mean-centering, covariance calculation, and eigendecomposition.
+- Validate the implementation against scikit-learn.
+- Analyze explained variance and sentiment-group differences using Cohen's d.
+
+## Key Findings
+
+The first two principal components explained approximately **6.95%** of the total variance and showed substantial overlap between sentiment groups.
+
+PC5 showed the largest observed absolute Cohen's d (**0.700**) despite explaining only **2.43%** of the variance.
+
+This illustrates that components explaining more variance do not necessarily show greater sentiment-group separation. These findings are exploratory and based on a sample of 500 reviews.
+
+## Results
+
+![PCA projection of PC1 and PC2](figures/01_pc1_vs_pc2.png)
+
+![Explained variance versus Cohen's d](figures/05_variance_vs_cohens_d.png)
+
+Additional visualizations are available in the [`figures/`](figures/) directory.
+
+## Full Report
+
+[Read the full PCA experiment report](report/PCA_Sentiment_Analysis_Report.pdf)
+
+## Tools and Dataset
+
+**Python, NumPy, pandas, scikit-learn, Matplotlib, Sentence Transformers**
+
+Dataset: [IMDb Dataset (Sentiment Analysis) in CSV Format](https://www.kaggle.com/datasets/columbine/imdb-dataset-sentiment-analysis-in-csv-format)
